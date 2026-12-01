@@ -1,0 +1,51 @@
+name: CI restaurante
+on:
+  push:
+    branches: [main, develop, 'feature/**']
+  pull_request:
+    branches: [main, develop]
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    services:
+      mysql:
+        image: mysql:8.4
+        env:
+          MYSQL_ROOT_PASSWORD: testpass
+          MYSQL_DATABASE: restaurante_lab
+        ports: ['3306:3306']
+        options: >-
+          --health-cmd="mysqladmin ping -h 127.0.0.1 -uroot -ptestpass"
+          --health-interval=10s --health-timeout=5s --health-retries=12
+    env:
+      DB_HOST: 127.0.0.1
+      DB_PORT: '3306'
+      DB_NAME: restaurante_lab
+      DB_USER: root
+      DB_PASSWORD: testpass
+      DB_TEST_ENABLED: 'true'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+      - name: Crear tablas y datos
+        run: mysql --protocol=tcp -h 127.0.0.1 -P 3306 -uroot -ptestpass < sql/01_schema.sql
+      - name: Ejecutar pruebas unitarias e integración
+        run: mvn --batch-mode --no-transfer-progress clean verify
+      - name: Análisis estático PMD
+        run: mvn --batch-mode --no-transfer-progress pmd:pmd
+      - name: Publicar evidencias (también ante fallos)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: informes-ci
+          path: |
+            target/surefire-reports/
+            target/failsafe-reports/
+            target/site/jacoco/
+            target/pmd.xml
+            target/site/pmd.html
+          if-no-files-found: ignore
